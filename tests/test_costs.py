@@ -318,3 +318,13 @@ def test_tax_reaches_the_experiment_and_its_reproduce_command():
     exp = Experiment(transaction_tax_bps=35.0, transaction_tax_cap=1600.0, commission_per_order=3.0)
     cmd = reproduce_command(exp)
     assert "--tax-bps 35" in cmd and "--tax-cap 1600" in cmd and "--order-fee 3" in cmd
+
+
+def test_percentage_commission_with_a_minimum():
+    from riskaware.backtest.engine import stock_fees
+
+    bt = BacktestConfig(commission_bps=8.0, commission_min=1.0)
+    assert stock_fees(bt, 5, 100.0) == pytest.approx(1.0)  # 0.08% of 500 = 0.40, the minimum applies
+    assert stock_fees(bt, 100, 100.0) == pytest.approx(8.0)  # 0.08% of 10,000
+    cmd = reproduce_command(Experiment(commission_bps=8.0, commission_min=1.0))
+    assert "--commission-bps 8" in cmd and "--commission-min 1" in cmd

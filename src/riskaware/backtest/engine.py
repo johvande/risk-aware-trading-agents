@@ -78,7 +78,8 @@ def stock_fees(bt: BacktestConfig, qty: float, price: float) -> float:
     ``transaction_tax_cap``). Both a buy and a sell pay it. Zero for an empty fill."""
     if qty <= 0:
         return 0.0
-    fee = max(bt.commission_min, bt.commission_per_share * qty) + bt.commission_per_order
+    fee = max(bt.commission_min, bt.commission_per_share * qty + abs(qty * price) * bt.commission_bps / 10_000)
+    fee += bt.commission_per_order
     if bt.transaction_tax_bps > 0:
         tax = abs(qty * price) * bt.transaction_tax_bps / 10_000
         if bt.transaction_tax_cap is not None:
@@ -152,8 +153,10 @@ def describe_costs(bt: BacktestConfig) -> str:
 
 def _describe_fees(bt: BacktestConfig) -> str:
     parts = []
-    if bt.commission_per_share or bt.commission_min:
-        parts.append(f"{bt.commission_per_share:g} per share (at least {bt.commission_min:g}) commission")
+    if bt.commission_per_share or bt.commission_bps or bt.commission_min:
+        what = " + ".join(x for x in (f"{bt.commission_per_share:g} per share" if bt.commission_per_share else "",
+                                      f"{bt.commission_bps:g} bps of the value" if bt.commission_bps else "") if x)
+        parts.append(f"{what or 'no'} commission (at least {bt.commission_min:g})")
     if bt.commission_per_order:
         parts.append(f"{bt.commission_per_order:g} per order")
     if bt.transaction_tax_bps:
@@ -602,7 +605,7 @@ class Backtester:
                     commission = stock_fees(bt, qty, px)
                     if qty * px + commission > cash - collateral:
                         flat = bt.commission_min + bt.commission_per_order
-                        unit = px * (1 + bt.transaction_tax_bps / 10_000) * (1 + 1e-9)
+                        unit = px * (1 + (bt.transaction_tax_bps + bt.commission_bps) / 10_000) * (1 + 1e-9)
                         qty = math.floor((cash - collateral - flat) / unit)
                         if realistic and at_open and qty > 0:  # the smaller order moves the price less
                             px, bps = open_fill(Side.BUY, order.symbol, ts, o, qty, lim)

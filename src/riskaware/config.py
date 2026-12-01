@@ -337,6 +337,8 @@ class BacktestConfig(_Model):
     initial_cash: float = 100_000.0
     commission_per_share: float = 0.0
     commission_min: float = 0.0
+    commission_bps: float = Field(0.0, ge=0.0, description="broker commission as a share of the order value, in bps "
+                                                           "(8 = 0.08%); commission_min applies to the total")
     commission_per_order: float = Field(0.0, ge=0.0, description="flat broker fee per stock order, on top of "
                                                                  "commission_per_share")
     transaction_tax_bps: float = Field(0.0, ge=0.0, description="a tax on the value of every stock buy and sell, in "

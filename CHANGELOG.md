@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- **Transaction taxes and per-order fees in backtests** ([docs/costs.md](docs/costs.md)). `BacktestConfig` gains `commission_per_order` and `transaction_tax_bps` with an optional `transaction_tax_cap`, charged on every stock buy and sell under either cost model (for example Belgium's tax on stock exchange transactions); `riskaware research run` takes them as `--order-fee`, `--tax-bps` and `--tax-cap`, and the run's record and reproduce command keep them. Both default to zero, so earlier results are unchanged.
+- **Transaction taxes and per-order fees in backtests** ([docs/costs.md](docs/costs.md)). `BacktestConfig` gains `commission_bps` (a commission as a share of the order value, with `commission_min`), `commission_per_order` and `transaction_tax_bps` with an optional `transaction_tax_cap`, charged on every stock buy and sell under either cost model (for example Belgium's tax on stock exchange transactions); `riskaware research run` takes them as `--commission-bps`, `--commission-min`, `--order-fee`, `--tax-bps` and `--tax-cap`, and the run's record and reproduce command keep them. Both default to zero, so earlier results are unchanged.
 
 ## 0.10.1 (2026-11-28)
 
