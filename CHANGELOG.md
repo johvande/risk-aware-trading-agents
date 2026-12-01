@@ -2,6 +2,10 @@
 
 [中文](docs/zh/CHANGELOG.md)
 
+## Unreleased
+
+- **Transaction taxes and per-order fees in backtests** ([docs/costs.md](docs/costs.md)). `BacktestConfig` gains `commission_per_order` and `transaction_tax_bps` with an optional `transaction_tax_cap`, charged on every stock buy and sell under either cost model (for example Belgium's tax on stock exchange transactions); `riskaware research run` takes them as `--order-fee`, `--tax-bps` and `--tax-cap`, and the run's record and reproduce command keep them. Both default to zero, so earlier results are unchanged.
+
 ## 0.10.1 (2026-11-28)
 
 - **The public dataset Open Market News is gone.** `riskaware news-history pull` now imports a folder you collected (`--from`, by default `open-news`, the default of `collect --out`) and no longer downloads anything from GitHub; `--repo` is removed. `collect` is unchanged.

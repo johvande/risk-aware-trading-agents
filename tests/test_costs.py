@@ -283,3 +283,38 @@ def test_costs_from_the_command_line_and_mcp(tmp_path):
     bad = m.run_experiment(strategy="swing_rsi2", costs="free", **WINDOW)
     assert bad["ok"] is False and "costs" in bad["error"]
     assert "costs" in m.research_guide()["execution"]
+
+
+def test_stock_fees_add_commission_order_fee_and_capped_tax():
+    from riskaware.backtest.engine import stock_fees
+
+    bt = BacktestConfig(commission_per_share=0.01, commission_min=1.0, commission_per_order=2.0,
+                        transaction_tax_bps=35.0, transaction_tax_cap=1600.0)
+    assert stock_fees(bt, 0, 100.0) == 0.0
+    # 10 shares at 100: commission max(1, 0.1) = 1, order fee 2, tax 0.35% of 1,000 = 3.5
+    assert stock_fees(bt, 10, 100.0) == pytest.approx(6.5)
+    # a 1,000,000 order: tax capped at 1,600
+    assert stock_fees(bt, 10_000, 100.0) == pytest.approx(100.0 + 2.0 + 1600.0)
+    assert stock_fees(BacktestConfig(), 10, 100.0) == 0.0
+
+
+def test_transaction_tax_is_charged_on_both_sides_of_every_trade():
+    base, bt0 = _run()
+    taxed, bt1 = _run(transaction_tax_bps=35.0, commission_per_order=1.0)
+    stock = taxed.trades[taxed.trades["tag"].isin(["entry", "add", "trim", "exit", "stop", "emergency"])
+                         | ~taxed.trades["tag"].isin(OPTION_TAGS)]
+    expect = stock["value"].abs() * 35.0 / 10_000 + 1.0
+    assert (stock["commission"] - expect).abs().max() < 1e-6
+    assert taxed.metrics["total_return"] < base.metrics["total_return"]
+    assert "35 bps transaction tax on every buy and sell" in describe_line(bt1)
+
+
+def describe_line(bt):
+    from riskaware.backtest import engine
+    return engine.describe_costs(bt.cfg.backtest)
+
+
+def test_tax_reaches_the_experiment_and_its_reproduce_command():
+    exp = Experiment(transaction_tax_bps=35.0, transaction_tax_cap=1600.0, commission_per_order=3.0)
+    cmd = reproduce_command(exp)
+    assert "--tax-bps 35" in cmd and "--tax-cap 1600" in cmd and "--order-fee 3" in cmd

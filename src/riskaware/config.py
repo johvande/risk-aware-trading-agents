@@ -337,6 +337,12 @@ class BacktestConfig(_Model):
     initial_cash: float = 100_000.0
     commission_per_share: float = 0.0
     commission_min: float = 0.0
+    commission_per_order: float = Field(0.0, ge=0.0, description="flat broker fee per stock order, on top of "
+                                                                 "commission_per_share")
+    transaction_tax_bps: float = Field(0.0, ge=0.0, description="a tax on the value of every stock buy and sell, in "
+                                                                "bps, e.g. 35 for Belgium's TOB on shares")
+    transaction_tax_cap: float | None = Field(None, gt=0.0, description="most transaction tax one order pays, in "
+                                                                        "account currency (none: no cap)")
     slippage_bps: float = 5.0
     cost_model: Literal["fixed", "realistic"] = "fixed"
     impact_coef: float = Field(1.0, ge=0.0, description="realistic costs: k in k x daily volatility x "
