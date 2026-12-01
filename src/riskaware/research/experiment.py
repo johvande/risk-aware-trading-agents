@@ -111,6 +111,11 @@ class Experiment:
     cash: float = 100_000.0
     slippage_bps: float = 5.0
     commission_per_share: float = 0.0
+    commission_bps: float = 0.0  # broker commission as a share of the order value (8 = 0.08%)
+    commission_min: float = 0.0  # smallest commission per order
+    commission_per_order: float = 0.0  # flat broker fee per stock order
+    transaction_tax_bps: float = 0.0  # tax on every buy and sell, e.g. 35 for Belgium's TOB on shares
+    transaction_tax_cap: float | None = None  # most tax one order pays (account currency)
     costs: str = "fixed"  # fixed (slippage_bps on every fill) or realistic (+ gap, impact, volume cap; docs/costs.md)
     split: str | None = None  # first day of the out-of-sample part
     leak_check: bool = True
@@ -266,7 +271,10 @@ def _config(exp: Experiment, symbols: list[str]) -> AppConfig:
         raise ValueError(f"costs must be one of {', '.join(COST_MODELS)}, not {exp.costs!r}")
     cfg = research_config({"profile": exp.profile, "backtest": {
         "initial_cash": float(exp.cash), "slippage_bps": float(exp.slippage_bps),
-        "commission_per_share": float(exp.commission_per_share), "cost_model": exp.costs}})
+        "commission_per_share": float(exp.commission_per_share), "cost_model": exp.costs,
+        "commission_per_order": float(exp.commission_per_order), "commission_bps": float(exp.commission_bps),
+        "commission_min": float(exp.commission_min), "transaction_tax_bps": float(exp.transaction_tax_bps),
+        "transaction_tax_cap": exp.transaction_tax_cap}})
     cfg.universe.preset, cfg.universe.symbols = None, list(symbols)
     return cfg
 
@@ -597,6 +605,16 @@ def reproduce_command(exp: Experiment) -> str:
         parts.append(f"--slippage-bps {exp.slippage_bps}")
     if exp.costs != "fixed":
         parts.append(f"--costs {exp.costs}")
+    if exp.commission_bps:
+        parts.append(f"--commission-bps {exp.commission_bps:g}")
+    if exp.commission_min:
+        parts.append(f"--commission-min {exp.commission_min:g}")
+    if exp.commission_per_order:
+        parts.append(f"--order-fee {exp.commission_per_order:g}")
+    if exp.transaction_tax_bps:
+        parts.append(f"--tax-bps {exp.transaction_tax_bps:g}")
+    if exp.transaction_tax_cap:
+        parts.append(f"--tax-cap {exp.transaction_tax_cap:g}")
     return " ".join(parts)
 
 

@@ -72,6 +72,22 @@ def realistic_cost_bps(open_price: float, prev_close: float, daily_vol: float, a
     return bps
 
 
+def stock_fees(bt: BacktestConfig, qty: float, price: float) -> float:
+    """What one stock fill pays on top of its price: the broker commission (per share with a minimum, plus a flat
+    fee per order) and the transaction tax on the fill's value (``transaction_tax_bps``, capped per order by
+    ``transaction_tax_cap``). Both a buy and a sell pay it. Zero for an empty fill."""
+    if qty <= 0:
+        return 0.0
+    fee = max(bt.commission_min, bt.commission_per_share * qty + abs(qty * price) * bt.commission_bps / 10_000)
+    fee += bt.commission_per_order
+    if bt.transaction_tax_bps > 0:
+        tax = abs(qty * price) * bt.transaction_tax_bps / 10_000
+        if bt.transaction_tax_cap is not None:
+            tax = min(tax, bt.transaction_tax_cap)
+        fee += tax
+    return fee
+
+
 class OpenFill(NamedTuple):
     """A fill at the open: the price per share paid (buy) or received (sell), and its cost in bps of the open."""
 
@@ -132,6 +148,24 @@ def market_before_open(sd: SymbolData, ts: pd.Timestamp) -> tuple[float, float, 
 
 def describe_costs(bt: BacktestConfig) -> str:
     """One line on what a fill pays under the configured cost model (for notes, records and reports)."""
+    return _describe_fill(bt) + _describe_fees(bt)
+
+
+def _describe_fees(bt: BacktestConfig) -> str:
+    parts = []
+    if bt.commission_per_share or bt.commission_bps or bt.commission_min:
+        what = " + ".join(x for x in (f"{bt.commission_per_share:g} per share" if bt.commission_per_share else "",
+                                      f"{bt.commission_bps:g} bps of the value" if bt.commission_bps else "") if x)
+        parts.append(f"{what or 'no'} commission (at least {bt.commission_min:g})")
+    if bt.commission_per_order:
+        parts.append(f"{bt.commission_per_order:g} per order")
+    if bt.transaction_tax_bps:
+        cap = f", at most {bt.transaction_tax_cap:g} per order" if bt.transaction_tax_cap else ""
+        parts.append(f"{bt.transaction_tax_bps:g} bps transaction tax on every buy and sell{cap}")
+    return ("; plus " + ", ".join(parts)) if parts else ""
+
+
+def _describe_fill(bt: BacktestConfig) -> str:
     if bt.cost_model == "realistic":
         return (f"{bt.slippage_bps:g} bps plus {bt.gap_cost * 100:g}% of the overnight gap plus {bt.impact_coef:g} x "
                 "daily volatility x sqrt(shares / 20-day average volume) on every fill at the open; no order fills "
@@ -402,7 +436,7 @@ class Backtester:
                 return
             if realistic:
                 open_bps.append(bps)
-            commission = max(bt.commission_min, bt.commission_per_share * qty)
+            commission = stock_fees(bt, qty, px)
             cash += (-qty if buy else qty) * px - commission
             pnl, held_days = np.nan, np.nan
             if closing > 0:
@@ -568,12 +602,14 @@ class Backtester:
                         continue
                     qty = volume_cap(order.symbol, ts, order.qty) if realistic else order.qty
                     px, bps = open_fill(Side.BUY, order.symbol, ts, o, qty, lim) if at_open else (lim, 0.0)
-                    commission = max(bt.commission_min, bt.commission_per_share * qty) if qty else 0.0
+                    commission = stock_fees(bt, qty, px)
                     if qty * px + commission > cash - collateral:
-                        qty = math.floor((cash - collateral - bt.commission_min) / (px * (1 + 1e-9)))
-                        commission = max(bt.commission_min, bt.commission_per_share * qty)
+                        flat = bt.commission_min + bt.commission_per_order
+                        unit = px * (1 + (bt.transaction_tax_bps + bt.commission_bps) / 10_000) * (1 + 1e-9)
+                        qty = math.floor((cash - collateral - flat) / unit)
                         if realistic and at_open and qty > 0:  # the smaller order moves the price less
                             px, bps = open_fill(Side.BUY, order.symbol, ts, o, qty, lim)
+                        commission = stock_fees(bt, qty, px)
                     if qty <= 0:
                         continue
                     if realistic and at_open:
@@ -617,7 +653,7 @@ class Backtester:
                     px, bps = open_fill(Side.SELL, order.symbol, ts, o, qty, lim) if at_open else (lim, 0.0)
                     if realistic and at_open:
                         open_bps.append(bps)
-                    commission = max(bt.commission_min, bt.commission_per_share * qty)
+                    commission = stock_fees(bt, qty, px)
                     cash += qty * px - commission
                     pnl = (px - h_.avg_cost) * qty - commission
                     trades.append(dict(date=ts, symbol=order.symbol, side="SELL", qty=qty, price=px, value=qty * px,

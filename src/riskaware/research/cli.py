@@ -254,6 +254,13 @@ def run_cmd(
     leak_check: bool = typer.Option(True, "--leak-check/--no-leak-check"),
     slippage_bps: float = typer.Option(5.0),
     costs: str = typer.Option("fixed", help=COSTS_HELP),
+    commission_bps: float = typer.Option(0.0, help="Broker commission as a share of the order value, in bps "
+                                                   "(8 = 0.08%)"),
+    commission_min: float = typer.Option(0.0, help="Smallest commission per order"),
+    order_fee: float = typer.Option(0.0, help="Flat broker fee per stock order"),
+    tax_bps: float = typer.Option(0.0, help="Transaction tax on every buy and sell, in bps (35 = Belgium's TOB on "
+                                            "shares; check the rate for what you trade)"),
+    tax_cap: Optional[float] = typer.Option(None, help="Most transaction tax one order pays"),
     label: Optional[str] = typer.Option(None),
     out: Optional[Path] = typer.Option(None, help="Record folder (default ~/.riskaware/research/runs/<id>)"),
     as_json: bool = typer.Option(False, "--json"),
@@ -274,7 +281,9 @@ def run_cmd(
     settings = dict(params=p, period=per.name, start=start, end=end, universe=None if syms else universe, symbols=syms,
                     news=news,
                     execution=execution, profile=profile, max_positions=max_positions, position_size=position_size,
-                    split=split, leak_check=leak_check, slippage_bps=slippage_bps, label=label, costs=costs)
+                    split=split, leak_check=leak_check, slippage_bps=slippage_bps, label=label, costs=costs,
+                    commission_bps=commission_bps, commission_min=commission_min,
+                    commission_per_order=order_fee, transaction_tax_bps=tax_bps, transaction_tax_cap=tax_cap)
     if mode != "long_only":
         settings.update(mode=mode, mode_params=json.loads(mode_params) if mode_params else None)
     t0 = time.time()
