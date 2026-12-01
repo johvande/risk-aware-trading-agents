@@ -6,8 +6,15 @@ trips are replayed the same way, so the comparison is like for like; costs are l
 
 * **Random-stock twin**: the rule's own entry dates and holding times, but each trip's stock is drawn at random from
   that year's list among the stocks listed on the entry day. It tests stock picking.
-* **Random-date twin**: the rule's own stocks and holding times, but each entry day is drawn at random from the same
-  calendar year (where the stock is listed and the trip fits before the end). It tests timing of entries.
+* **Random-date twin**: the rule's own number of trips per year, holding times and sizes, but each entry day is drawn
+  at random from the same calendar year and each stock at random from that year's list (listed on that day). It is a
+  random trader with the rule's turnover and exposure; the rule's edge over it is stock picking and timing together,
+  and the gap between the two twins is what timing adds.
+
+  The proposal's version kept the rule's own stocks and only moved the dates. That leaks the future: the rule buys a
+  stock because its price path that year crossed upward, so a random earlier entry in the same stock and year collects
+  the rise that caused the crossing. On pure random walks, where no rule can have skill, that twin earned about +12% a
+  year of alpha over 2005-2012 and beat the rule in every run (``test_random_date_twin_has_no_edge_on_random_walks``).
 
 Each twin runs ``n`` times (500 by default, fixed seed). The result is the share of twin runs whose alpha against
 the basket is below the replayed rule's. The core check of a fix uses the twin named in that fix (random ranking for
@@ -139,15 +146,19 @@ def twin_test(market: LongMarket, equity: pd.Series, trades: pd.DataFrame, baske
                 tw.append(Trip(rp.symbols[int(rng.choice(cols))], t.entry, t.exit, t.weight))
             else:
                 hold = t.exit - t.entry
-                j = rp.col[t.symbol]
                 y = years[t.entry]
-                ok = np.flatnonzero((years == y) & rp.listed[:, j])
-                ok = ok[ok + hold < len(idx)]
-                if len(ok) == 0:
+                days = np.flatnonzero(years == y)
+                days = days[days + hold < len(idx)]
+                cols = list_cols.get(int(y), np.array([], dtype=int))
+                if len(days) == 0 or len(cols) == 0:
                     tw.append(t)
                     continue
-                e = int(rng.choice(ok))
-                tw.append(Trip(t.symbol, e, e + hold, t.weight))
+                e = int(rng.choice(days))
+                live = cols[rp.listed[e, cols]]
+                if len(live) == 0:
+                    tw.append(t)
+                    continue
+                tw.append(Trip(rp.symbols[int(rng.choice(live))], e, e + hold, t.weight))
         alphas[k] = _alpha(rp.replay(tw), b, rp.rf, keep)
     return {"kind": kind, "runs": n, "trips": len(trips), "replayed_alpha": own,
             "twin_alpha_median": float(np.median(alphas)), "twin_alpha_p90": float(np.percentile(alphas, 90)),

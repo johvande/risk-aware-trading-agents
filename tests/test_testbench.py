@@ -328,3 +328,35 @@ def test_folder_without_delisted_prices_is_description_only(tmp_path, synth):
     r = run_rule(bench, m, BASELINE, "design", slots=(10,), twins=0, years=(2010,), list_size=10, leak=False)
     assert r["label"].startswith("description only: the price source lacks")
     assert r["stock_list"]["members_without_prices"]["2010"] == {"members": 13, "without_prices": 1}
+
+
+def test_random_date_twin_has_no_edge_on_random_walks(synth):
+    """On random walks no rule has skill, so neither twin may earn alpha. The first version kept the rule's own stocks
+    and moved only the dates: it earned about +12% a year here, because the rule's stocks are the ones whose path rose
+    that year."""
+    from riskaware.research.testbench.runner import _rf, run_slots
+    from riskaware.research.testbench.twins import twin_test
+
+    lists = yearly_lists(synth, [2009, 2010, 2011], size=20)
+    cal = synth.calendar
+    d = cal[(cal.year >= 2009) & (cal.year <= 2011)]
+    res = run_slots(synth, BASELINE, d[0].date(), d[-1].date(), lists, (10,), leak=False)[10]["result"]
+    rf = _rf(synth, res.equity.index)
+    bk = basket_curve(synth, lists, res.equity.index, float(res.equity.iloc[0]))
+    for kind in ("stock", "date"):
+        t = twin_test(synth, res.equity, res.trades, bk, rf, lists, kind, 60, 0)
+        assert abs(t["twin_alpha_median"]) < 0.04, (kind, t)
+
+
+def test_renames_move_spells_to_the_current_ticker():
+    from riskaware.research.testbench.build import apply_renames
+
+    idx = pd.bdate_range("2003-01-02", "2025-12-31")
+    f = pd.DataFrame({"close": 1.0}, index=idx)
+    spells = pd.DataFrame({"symbol": ["FISV", "FI", "XYZQ", "OLD"], "start": ["2005-01-03", "2023-06-07", "2006-01-03",
+                                                                               "2006-01-03"],
+                           "end": ["2023-06-06", "", "2009-01-01", "2010-01-01"]})
+    out, info = apply_renames(spells, {"FI": f, "NEWX": f.loc["2015":]}, {"FISV": "FI", "OLD": "NEWX"})
+    assert info["applied"] == {"FISV": "FI"} and "OLD" in info["refused"]
+    fi = out[out["symbol"] == "FI"]
+    assert len(fi) == 1 and fi.iloc[0]["start"] == "2005-01-03" and fi.iloc[0]["end"] == ""

@@ -66,7 +66,8 @@ pip install yfinance
 python scripts/build_long_market.py          # ~/.riskaware/research/long
 ```
 
-Membership comes from the public S&P 500 lists by Farrell Aultman (github.com/fja05680/sp500, MIT licence); prices
+Membership comes from the public S&P 500 lists (old tickers of renamed companies are moved to their current
+ticker) by Farrell Aultman (github.com/fja05680/sp500, MIT licence); prices
 from Yahoo Finance; cash is BIL, with a stand-in from the 13-week T-bill yield before BIL existed (May 2007). The
 manifest records, per year, how many members had prices. Yahoo keeps few delisted stocks, so this build is
 `survivorship_complete: false`. A vendor with delisted stocks can fill the same folder format (see
@@ -99,3 +100,7 @@ the paper's equal weight: +11.42%, -12.35%, +40.07% (`test_bench_reproduces_the_
   speculative transactions are left out. Not tax advice.
 - Twins replay round trips at their entry weight without costs; they compare like with like, not the backtest's
   exact numbers.
+- The random-date twin draws both the date and the stock at random (a random trader with the rule's turnover). Keeping
+  the rule's own stocks, as first proposed, leaks the future: on pure random walks that twin earned about +12% a year.
+- Renamed companies (FISV -> FI, ABC -> COR, ...) are moved to their current ticker (`build.RENAMES`). A ticker reused
+  by an unrelated company that still has prices (old Chubb `CB` is now ACE's history) is not caught.
