@@ -410,11 +410,7 @@ def describe(frames: dict[str, pd.DataFrame], symbols: list[str], start: str, sl
     eq = res.equity["equity"] if isinstance(res.equity, pd.DataFrame) else res.equity
     idx = eq.index
     spy = market.frame("SPY")["close"].reindex(idx).ffill()
-    rets = []
-    for s in syms:
-        c = market.frame(s)["close"].reindex(idx)
-        rets.append(c.pct_change())
-    basket = (1 + pd.concat(rets, axis=1).mean(axis=1, skipna=True).fillna(0.0)).cumprod() * cash
+    basket, alive = hold_yardstick(market, syms, idx, cash, 1.0 / slots)
 
     def stats(curve: pd.Series) -> dict[str, float]:
         r = curve.pct_change().dropna()
@@ -439,10 +435,38 @@ def describe(frames: dict[str, pd.DataFrame], symbols: list[str], start: str, sl
     return {"start": str(idx[0].date()), "end": str(idx[-1].date()), "slots": slots, "costs": costs,
             "rule": stats(eq), "spy": stats(spy), "basket": stats(basket),
             "years": {"rule": by_year(eq), "spy": by_year(spy), "basket": by_year(basket)},
+            "tradable_by_year": {int(y): int(v) for y, v in alive.groupby(alive.index.year).max().items()},
             "per_name": per, "first_bar": first_bars, "orders": int(len(t)), "round_trips": int(len(sells)),
             "win_rate": float((sells["pnl"] > 0).mean()) if len(sells) else math.nan, "avg_exposure": expo,
             "max_positions_held": int(res.positions.max()) if len(res.positions) else 0,
             "missing": [s for s in symbols if s not in syms]}
+
+
+def hold_yardstick(market: LongMarket, syms: list[str], idx: pd.DatetimeIndex, cash: float,
+                   slot: float) -> tuple[pd.Series, pd.Series]:
+    """Buy each name with one slot (``slot`` x start money, while cash lasts) at the close of its 200th bar and
+    hold; idle cash earns BIL. Returns the curve and the number of tradable names each day."""
+    bil = market.frame("BIL")["close"].reindex(idx).ffill() if market.has("BIL") else pd.Series(1.0, index=idx)
+    bil_ret = bil.pct_change().fillna(0.0).clip(-0.01, 0.01)
+    entry: dict[str, pd.Timestamp] = {}
+    closes: dict[str, pd.Series] = {}
+    for s in syms:
+        f = market.frame(s)["close"]
+        if len(f) >= EMA_BARS and f.index[EMA_BARS - 1] <= idx[-1]:
+            entry[s] = max(f.index[EMA_BARS - 1], idx[0])
+            closes[s] = f.reindex(idx).ffill()
+    c, shares, vals, alive = float(cash), {}, [], []
+    for i, ts in enumerate(idx):
+        if i:
+            c *= 1 + float(bil_ret.iloc[i])
+        for s, d in entry.items():
+            if s not in shares and ts >= d and pd.notna(closes[s].loc[ts]) and closes[s].loc[ts] > 0:
+                spend = min(slot * cash, c)
+                shares[s] = spend / float(closes[s].loc[ts])
+                c -= spend
+        vals.append(c + sum(q * float(closes[s].loc[ts]) for s, q in shares.items()))
+        alive.append(sum(1 for d in entry.values() if ts >= d))
+    return pd.Series(vals, index=idx), pd.Series(alive, index=idx)
 
 
 HINDSIGHT = ("**Description only, with hindsight.** These nine names were picked in December 2026 from a fund's "
@@ -454,15 +478,19 @@ HINDSIGHT = ("**Description only, with hindsight.** These nine names were picked
 def render_describe(d: dict[str, Any]) -> str:
     L = [f"# Trend rule on the watchlist, {d['start']} to {d['end']}", "", HINDSIGHT, "",
          f"{d['slots']} slots, `{d['costs']}` costs, decided after the close, filled at the next open.", "",
-         "| | Rule | Equal-weight basket of the names (daily rebalanced) | SPY |", "|---|---|---|---|"]
+         "| | Rule | Buy and hold, same slots | SPY |", "|---|---|---|---|"]
     for k, lab in (("total", "Total return"), ("cagr", "Per year"), ("vol", "Volatility"), ("sharpe", "Sharpe (no rf)"),
                    ("max_dd", "Worst drop")):
         f = (lambda v: f"{v:.2f}") if k == "sharpe" else (lambda v: _u(v, 1)) if k == "vol" else _p
         L.append(f"| {lab} | {f(d['rule'][k])} | {f(d['basket'][k])} | {f(d['spy'][k])} |")
-    L += ["", "| Year | Rule | Basket | SPY |", "|---|---|---|---|"]
+    L += ["", "*Buy and hold, same slots*: each name bought with one slot "
+          f"({1 / d['slots']:.0%} of the start money) on its {EMA_BARS}th bar, the day the rule may first trade it, "
+          "and never sold; the rest stays in cash at the T-bill rate, like the rule's. Same sizing and cash as the "
+          "rule, so the gap is the rule's timing only.", "",
+          "| Year | Names tradable | Rule | Buy and hold | SPY |", "|---|---|---|---|---|"]
     for y in d["years"]["rule"]:
-        L.append(f"| {y} | {_p(d['years']['rule'][y])} | {_p(d['years']['basket'].get(y))} | "
-                 f"{_p(d['years']['spy'].get(y))} |")
+        L.append(f"| {y} | {d['tradable_by_year'].get(y, 0)} | {_p(d['years']['rule'][y])} | "
+                 f"{_p(d['years']['basket'].get(y))} | {_p(d['years']['spy'].get(y))} |")
     L += ["", f"Orders {d['orders']}, round trips {d['round_trips']}, winners {_u(d['win_rate'])}, average share "
           f"invested {_u(d['avg_exposure'])}, most names held at once {d['max_positions_held']}.", "",
           "| Name | First bar | Round trips | Profit |", "|---|---|---|---|"]

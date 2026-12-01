@@ -133,6 +133,7 @@ def test_report_and_description_render(tmp_path, frames):
     d = W.describe(frames, list(ST.symbols), "2024-01-02")
     out = W.render_describe(d)
     assert "Description only" in out and d["missing"] == ["GONE"] and d["max_positions_held"] <= 10
+    assert "Buy and hold" in out and max(d["tradable_by_year"].values()) == 5  # NEW never reaches 200 bars
 
 
 def test_settings_digest_is_stable():
